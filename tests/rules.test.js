@@ -1,0 +1,301 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+require('../js/rules.js');
+require('../js/local.js');
+const { rules: { start, act, view }, local } = globalThis.Midnight;
+const play = (...indices) => ({ type: 'play', indices });
+const bid = (count, face) => ({ type: 'bid', count, face });
+const challenge = { type: 'challenge' }, next = { type: 'next' };
+const shoot = {type:'shoot'}, respin = {type:'respin'};
+const choose = target => ({type:'choose',target});
+const hit = () => 0, safe = () => 0.99;
+
+function invalid(s, seat, action) {
+  const before = structuredClone(s);
+  assert.throws(() => act(s, seat, action));
+  assert.deepEqual(s, before);
+}
+
+test('人数、玩法和 22 张牌与 5 张起手牌', () => {
+  for (const n of [1, 2.5, 5]) assert.throws(() => start(n, 'cards'));
+  assert.throws(() => start(3, 'other'));
+  const s = start(4, 'cards', safe);
+  const all = s.players.flatMap(p => p.hand);
+  assert.equal(all.length,20);
+  // safe 固定返回 .99，洗牌顺序不变，前两张普通牌留在牌库。
+  assert.deepEqual([0,1,2,3,4,5].map(rank => all.filter(n => n === rank).length), [5,5,6,2,0,2]);
+  assert.ok(s.players.every(p => p.hand.length === 5 && p.shots === 0 && !p.out));
+  assert.ok(s.target >= 0 && s.target < 3);
+});
+
+test('未轮到、重复选牌、越界、数量和阶段错误不改变牌局', () => {
+  const s = start(2, 'cards');
+  invalid(s, 1, play(0));
+  for (const a of [null, next, challenge, play(), play(0,1,2,3), play(1,1),
+    play(-1), play(5), play(0.5), play('0'), bid(1, 2)]) invalid(s, 0, a);
+  act(s, 0, play(0));
+  invalid(s, 0, play(1));
+  act(s, 1, challenge);
+  invalid(s, s.active, challenge);
+});
+
+test('Joker 当作目标，质疑只揭最后一次出牌，先前暗牌与个人手牌仍保密', () => {
+  const s = start(3, 'cards');
+  s.target = 1;
+  s.players[1].hand = [3, 2, 1, 0, 1];
+  act(s, 0, play(2));
+  act(s, 1, play(2, 0));
+  const v = view(s, 2);
+  assert.deepEqual(v.claim, { by: 1, count: 2, face: null });
+  assert.deepEqual(view(s, null).hand, []);
+  assert.ok(v.players.every(p => !('hand' in p)));
+  v.hand.length = 0;
+  assert.equal(s.players[2].hand.length, 5);
+  act(s, 2, challenge); act(s, s.active, shoot, safe);
+  assert.deepEqual(s.result.shown, [{ id: 1, values: [1, 3] }]);
+  assert.equal(s.result.honest, true);
+  assert.equal(s.result.targets[0], 2);
+  assert.equal(s.players[2].shots, 1);
+  assert.deepEqual(view(s, 0).hand, []);
+  act(s, 2, next);
+  assert.equal(s.round, 2);
+  assert.equal(s.active, 2);
+  assert.equal(s.claim, null);
+  assert.equal(s.result, null);
+});
+
+test('跳过空手玩家，最后一人必须质疑，假牌出局后顺延先手', () => {
+  const s = start(3, 'cards');
+  s.target = 0;
+  s.players[0].hand = [0];
+  s.players[1].hand = [3, 1, 0];
+  act(s, 0, play(0));
+  act(s, 1, play(0));
+  act(s, 2, play(0));
+  assert.equal(s.active, 1);
+  act(s, 1, play(0, 1));
+  assert.equal(view(s, 2).forced, true);
+  invalid(s, 2, play(0));
+  act(s, 2, challenge); act(s, s.active, shoot, hit);
+  assert.equal(s.result.matches, 1);
+  assert.equal(s.result.targets[0], 1);
+  assert.equal(s.active, 2);
+  act(s, 2, next);
+  assert.deepEqual(s.players[1].hand, []);
+  act(s, 2, play(0));
+  assert.equal(s.active, 0);
+});
+
+test('骰盅叫点需严格增加，最大叫点只能质疑，1 点不通配', () => {
+  const s = start(2, 'dice', hit);
+  for (const a of [play(0), bid(0, 1), bid(1, 0), bid(1, 7), bid(9, 6), bid(3.5, 2)]) invalid(s, 0, a);
+  act(s, 0, bid(2, 5));
+  for (const a of [bid(1, 6), bid(2, 5), bid(2, 4)]) invalid(s, 1, a);
+  act(s, 1, bid(2, 6));
+  act(s, 0, bid(3, 1));
+  act(s, 1, bid(8, 6));
+  assert.equal(view(s, 0).forced, true);
+  invalid(s, 0, bid(8, 6));
+  act(s, 0, challenge); act(s, s.active, shoot, hit);
+  assert.equal(s.result.matches, 0);
+  assert.equal(s.result.targets[0], 1);
+  assert.deepEqual(s.result.shown.map(p => p.values.length), [4, 4]);
+});
+
+test('个人轮盘跨轮累积，真话由质疑者承担，最多第六次出局', () => {
+  const s = start(2, 'dice', hit);
+  for (let round = 1; round <= 6; round++) {
+    if (round > 1) act(s, 1, bid(1, 1));
+    act(s, 0, bid(round === 1 ? 7 : 8, 1));
+    act(s, 1, challenge); act(s, s.active, shoot, safe);
+    assert.equal(s.result.honest, true);
+    assert.equal(s.result.targets[0], 1);
+    assert.equal(s.result.events[0].spared, round < 6);
+    assert.equal(s.players[1].shots, round);
+    assert.equal(s.players[0].shots, 0);
+    if (round < 6) act(s, 1, next, hit);
+  }
+  assert.equal(view(s, 0).winner, 0);
+  invalid(s, s.active, next);
+});
+
+test('恶魔随机替换一张已发的普通牌，不改变手牌数，也不泄露身份', () => {
+  for (const n of [2, 3, 4]) {
+    for (const r of [0, 0.249, 0.25, 0.99]) {
+      const s = start(n, 'cards', () => r);
+      const all = s.players.flatMap(p => p.hand);
+      assert.equal(all.length, 5*n);
+      assert.equal(all.filter(v => v === 4).length, Number(r < 0.25));
+      assert.ok(s.target < 3);
+      assert.deepEqual(view(s, null).hand, []);
+      assert.ok(all.filter(v => v === 3).length <= 2);
+    }
+  }
+});
+
+function specialGame(rank, n=4) {
+  const s=start(n,'cards');
+  s.players[0].hand=[rank,3,2,1,0];
+  s.target=2;
+  return s;
+}
+
+test('恶魔与裁决只能单出，未质疑时不发动，不公开牌种', () => {
+  for(const rank of [4,5]){
+    const s=specialGame(rank);
+    invalid(s,0,play(0,1));
+    invalid(s,0,play(1,2,0));
+    act(s,0,play(0));
+    assert.deepEqual(view(s,1).claim,{by:0,count:1,face:null});
+    act(s,1,play(0));
+    assert.ok(!s.result && s.players.every(p=>!p.shots));
+  }
+});
+
+test('质疑恶魔按序全员判定，出牌者豁免，空手者参与且已淘汰者跳过', () => {
+  const s=specialGame(4);
+  s.players[1].hand=[];
+  s.players[3].out=true;
+  s.players[3].hand=[];
+  act(s,0,play(0));
+  act(s,2,challenge);
+  assert.deepEqual(s.result.targets,[2,1]);
+  invalid(s,0,shoot);
+  invalid(s,2,next);
+  act(s,2,shoot,hit);
+  assert.equal(s.active,1);
+  assert.equal(s.phase,'wheel');
+  invalid(s,2,shoot);
+  act(s,1,respin,safe);
+  assert.equal(s.phase,'reveal');
+  assert.deepEqual(s.players.map(p=>p.shots),[0,1,1,0]);
+  assert.equal(s.active,0);
+  assert.deepEqual(s.result.events.map(e=>e.spared),[false,true]);
+});
+
+test('多人同时出局时恶魔出牌者唯一获胜，不重复处理',()=>{
+  for(const count of [2,3,4]){
+    const s=specialGame(4,count);
+    act(s,0,play(0)); act(s,1,challenge);
+    for(let i=1;i<count;i++) act(s,i,shoot,hit);
+    assert.equal(view(s,null).winner,0);
+    assert.equal(s.players[0].shots,0);
+    assert.equal(s.result.events.length,count-1);
+    invalid(s,0,next);
+  }
+});
+
+test('裁决权在出牌者，可选自己、质疑者和其他人，不能选已淘汰者',()=>{
+  for(const target of [0,1,2]){
+    const s=specialGame(5);
+    s.players[3].out=true; s.players[3].hand=[];
+    act(s,0,play(0)); act(s,1,challenge);
+    assert.equal(s.phase,'choose');
+    invalid(s,1,choose(2));
+    for(const bad of [3,4,-1,'0',null]) invalid(s,0,choose(bad));
+    act(s,0,choose(target));
+    assert.equal(s.active,target);
+    invalid(s,target,choose(1));
+    invalid(s,(target+1)%3,respin);
+    act(s,target,shoot,safe);
+    assert.deepEqual(s.result.targets,[target]);
+    assert.equal(s.players[target].shots,1);
+    assert.equal(s.players.reduce((a,p)=>a+p.shots,0),1);
+  }
+});
+
+test('重转只属于当前玩家，跨轮不可再次使用，记录与下一格准确',()=>{
+  const s=specialGame(4);
+  s.players[1].shots=5;
+  act(s,0,play(0)); act(s,1,challenge);
+  act(s,1,respin,safe);
+  assert.equal(s.players[1].resetAt,5);
+  assert.equal(s.players[1].shots,6);
+  assert.equal(s.result.events[0].slot,5);
+  assert.equal(Midnight.rules.cursor(s.players[1]),0);
+  assert.equal(Midnight.rules.used(s.players[1]),1);
+  const visible = view(s,2);
+  visible.result.targets.pop(); visible.result.events[0].slot=2;
+  assert.equal(s.result.events[0].slot,5); assert.equal(s.result.targets.length,3);
+  act(s,2,respin,safe); act(s,3,shoot,safe);
+  act(s,1,next);
+  s.players[1].hand=[(s.target+1)%3,0];
+  act(s,1,play(0)); act(s,2,challenge);
+  invalid(s,1,respin);
+  act(s,1,shoot,safe);
+  assert.equal(s.result.events[0].slot,0);
+  assert.equal(s.players[2].resetAt,0);
+  assert.equal(s.players[3].resetAt,null);
+});
+
+test('同机交接时隐藏手牌，遮盖期间无法出牌', () => {
+  let v;
+  const session = local(['甲', '乙'], 'cards', data => { v = data.view; });
+  session.show();
+  assert.deepEqual(v.table.hand, []);
+  session.dispatch(play(0));
+  assert.equal(v.table.turn, 1);
+  session.dispatch({ type: 'uncover' });
+  assert.equal(v.table.hand.length, 5);
+  session.dispatch(play(0));
+  assert.equal(v.seat, null);
+  assert.deepEqual(v.table.hand, []);
+  assert.equal(v.table.claim.count, 1);
+  assert.equal(v.table.active, 1);
+});
+
+test('600 场可复现的随机牌局均能结束，无人可以质疑自己', () => {
+  let seed = 1107;
+  const rng = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (const mode of ['cards', 'dice']) for (const n of [2, 3, 4]) for (let i = 0; i < 100; i++) {
+    const s = start(n, mode, rng);
+    while (s.phase !== 'gameEnd') {
+      assert.ok(s.round <= 11*n - 1 && s.turn <= 24*n + 1);
+      const seat = s.active;
+      if (s.phase === 'reveal') {
+        act(s, seat, next, rng);
+        continue;
+      }
+      if (s.phase === 'choose') {
+        const ids=s.players.filter(p=>!p.out);
+        act(s,seat,choose(ids[Math.floor(rng()*ids.length)].id),rng);
+        continue;
+      }
+      if (s.phase === 'wheel') {
+        act(s,seat,s.players[seat].resetAt===null && rng()<.25 ? respin : shoot,rng);
+        continue;
+      }
+      const t = view(s, seat);
+      assert.ok(!t.players[seat].out && t.hand.length);
+      assert.notEqual(t.claim?.by, seat);
+      let action;
+      if (t.forced || (t.claim && rng() < 0.15)) action = challenge;
+      else if (mode === 'cards') {
+        const size = 1 + Math.floor(rng() * Math.min(3, t.hand.length));
+        action = t.hand.slice(0,size).some(Midnight.rules.single) ? play(0) : play(...Array.from({length: size}, (_, k) => k));
+      } else {
+        const low = t.claim ? (t.claim.count - 1) * 6 + t.claim.face : 0;
+        const value = low + Math.floor(rng() * (t.total * 6 - low));
+        action = bid(Math.floor(value / 6) + 1, value % 6 + 1);
+      }
+      act(s, seat, action, rng);
+    }
+    assert.deepEqual(s.players.filter(p => !p.out).map(p => p.id), [view(s, null).winner]);
+  }
+});
+
+test('逐张验牌与计数一致，混出时非目标普通牌为红色', () => {
+  const { matchesCard } = globalThis.Midnight.rules;
+  for (const target of [0,1,2]) {
+    const s = start(2,'cards');
+    s.target=target;
+    s.players[0].hand=[target,3,(target+1)%3,4,2];
+    act(s,0,play(0,1,2));
+    act(s,1,challenge);
+    const flags=s.result.shown[0].values.map(v=>matchesCard(v,target,3));
+    assert.deepEqual(flags,[true,true,false]);
+    assert.equal(flags.filter(Boolean).length,s.result.matches);
+    assert.equal(matchesCard((target+1)%3,target,1),false);
+    assert.equal(matchesCard(4,target,1),true);
+  }
+});

@@ -1,0 +1,183 @@
+// 牌局只由同机控制器或房主调用。所有随机结果随状态保存，重连和动画都不会再抽取。
+(function (game) {
+  'use strict';
+  const symbols = ['A', 'K', 'Q', 'Joker', '恶魔', '裁决'];
+  const JOKER = 3, DEVIL = 4, JUDGE = 5, wheelSize = 6;
+  const modes = { cards: '暗牌局', dice: '骰盅局' };
+  const assert = (ok, message) => { if (!ok) throw new Error(message); };
+  const roll = (rng, range) => Math.floor(rng() * range);
+  const living = s => s.players.filter(p => !p.out);
+
+  function deal(s, rng) {
+    s.round++;
+    s.turn = 1;
+    s.phase = 'turn';
+    s.claim = s.result = null;
+    s.target = null;
+    const deck = [];
+    if (s.mode === 'cards') {
+      s.target = roll(rng, 3);
+      for (let i = 0; i < 18; i++) deck.push(i % 3);
+      deck.push(JOKER, JOKER, JUDGE, JUDGE);
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = roll(rng, i + 1);
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      // 每轮独立决定。在将要发出的普通牌里等概率选一张替换，Joker 不受影响。
+      if (rng() < 0.25) {
+        const slots = [];
+        for (let i = deck.length - living(s).length * 5; i < deck.length; i++) {
+          if (deck[i] < JOKER) slots.push(i);
+        }
+        deck[slots[roll(rng, slots.length)]] = DEVIL;
+      }
+    }
+    for (const p of s.players) {
+      p.hand = p.out ? [] : s.mode === 'cards' ? deck.splice(-5) :
+        Array.from({ length: 4 }, () => roll(rng, 6) + 1);
+    }
+    return s;
+  }
+
+  function start(count, mode, rng = Math.random) {
+    assert(Number.isInteger(count) && count >= 2 && count <= 4, '需要 2–4 位玩家');
+    assert(mode === 'cards' || mode === 'dice', '未知玩法');
+    const players = Array.from({ length: count }, (_, id) => ({ id, shots: 0, resetAt: null, offset: 0, out: false }));
+    return deal({ players, mode, active: 0, round: 0 }, rng);
+  }
+
+  function after(s, from, includeEmpty) {
+    for (let i = 1; i <= s.players.length; i++) {
+      const player = s.players[(from + i) % s.players.length];
+      if (!player.out && (includeEmpty || player.hand.length)) return player.id;
+    }
+    throw Error('没有可行动的玩家');
+  }
+
+  function limits(s) {
+    const total = living(s).reduce((sum, p) => sum + p.hand.length, 0);
+    const forced = !!s.claim && (s.mode === 'cards' ?
+      s.players.every(p => p.id === s.active || p.hand.length === 0) :
+      s.claim.count === total && s.claim.face === 6);
+    return { forced, total };
+  }
+
+  // 只有普通牌与 Joker 能一起打出。
+  const single = n => n === DEVIL || n === JUDGE;
+  const used = p => p.shots - (p.resetAt ?? 0);
+  const cursor = p => (p.offset + used(p)) % wheelSize;
+  const matchesCard = (value, target, count) =>
+    value === target || value === JOKER || (single(value) && count === 1);
+
+  function challenge(s) {
+    const claim = s.claim;
+    assert(claim, '首位玩家需要先出牌或叫点');
+    const cards = s.mode === 'cards';
+    const shown = cards ? [{ id: claim.by, values: claim.values.slice() }] :
+      living(s).map(p => ({ id: p.id, values: p.hand.slice() }));
+    const matches = shown.flatMap(x => x.values).filter(n => cards ?
+      matchesCard(n, s.target, claim.count) : n === claim.face).length;
+    const honest = matches >= claim.count;
+    const special = cards && single(claim.values[0]) ? claim.values[0] : null;
+    const challenger = s.active;
+    const targets = [];
+    if (special === DEVIL) {
+      // 从质疑者开始按座次处理，包括已出完牌但未出局的人。
+      for (let i = 0; i < s.players.length; i++) {
+        const p = s.players[(challenger + i) % s.players.length];
+        if (!p.out && p.id !== claim.by) targets.push(p.id);
+      }
+    } else if (special !== JUDGE) {
+      targets.push(honest ? challenger : claim.by);
+    }
+    s.result = { shown, matches, honest, challenger, special, targets, events: [] };
+    s.phase = special === JUDGE ? 'choose' : 'wheel';
+    s.active = targets[0] ?? claim.by;
+  }
+
+  function resolveWheel(s, spin, rng) {
+    const r = s.result, p = s.players[s.active];
+    assert(!p.out && r.targets[r.events.length] === p.id, '不在本轮名单中');
+    if (spin) {
+      assert(p.resetAt === null, '本场重转机会已使用');
+      p.resetAt = p.shots;
+      p.offset = roll(rng, wheelSize);
+    }
+    const slot = cursor(p);
+    p.out = roll(rng, wheelSize - used(p)) === 0;
+    p.shots++;
+    r.events.push({ id:p.id, slot, spin, spared:!p.out });
+    if (r.events.length < r.targets.length) {
+      s.active = r.targets[r.events.length];
+      return;
+    }
+    const first = r.targets[0];
+    s.active = s.players[first].out ? after(s, first, true) : first;
+    s.phase = living(s).length === 1 ? 'gameEnd' : 'reveal';
+  }
+
+  function act(s, seat, action, rng = Math.random) {
+    assert(seat === s.active && action && typeof action === 'object', '还没轮到你');
+    if (action.type === 'next') {
+      assert(s.phase === 'reveal', '现在不能开始下一轮');
+      return deal(s, rng);
+    }
+    if (s.phase === 'choose') {
+      const id = action.target;
+      assert(action.type === 'choose' && Number.isInteger(id) && s.players[id] && !s.players[id].out,
+        '请选择一位仍在场的玩家');
+      s.result.targets.push(id);
+      s.active = id;
+      s.phase = 'wheel';
+      return s;
+    }
+    if (s.phase === 'wheel') {
+      assert(action.type === 'shoot' || action.type === 'respin', '请先完成轮盘判定');
+      resolveWheel(s, action.type === 'respin', rng);
+      return s;
+    }
+    assert(s.phase === 'turn', '本轮已结束');
+    if (action.type === 'challenge') {
+      challenge(s);
+      return s;
+    }
+    const { forced, total } = limits(s);
+    assert(!forced, '本回合只能质疑');
+    if (s.mode === 'cards') {
+      const hand = s.players[seat].hand;
+      const ids = action.indices;
+      assert(action.type === 'play' && Array.isArray(ids) && ids.length >= 1 && ids.length <= 3 &&
+        new Set(ids).size === ids.length &&
+        ids.every(i => Number.isInteger(i) && i >= 0 && i < hand.length), '请选择 1–3 张手牌');
+      const values = ids.map(i => hand[i]);
+      assert(values.length === 1 || !values.some(single), '恶魔牌和裁决牌只能单出');
+      s.players[seat].hand = hand.filter((_, i) => !ids.includes(i));
+      s.claim = { by: seat, count: ids.length, values };
+    } else {
+      const { count, face } = action;
+      assert(action.type === 'bid' && Number.isInteger(count) && count >= 1 && count <= total &&
+        Number.isInteger(face) && face >= 1 && face <= 6, '叫点超出范围');
+      assert(!s.claim || count > s.claim.count || (count === s.claim.count && face > s.claim.face),
+        '请增加数量，或在数量相同时提高点数');
+      s.claim = { by: seat, count, face };
+    }
+    s.active = after(s, seat, false);
+    s.turn++;
+    return s;
+  }
+
+  // 明确列出可见字段；暗扣的牌、未揭晓的骰子、其他玩家的私有手牌均不出现在消息中。
+  function view(s, seat) {
+    const { round, turn, phase, active, mode, target, result, claim } = s;
+    return {
+      round, turn, phase, active, mode, target, ...limits(s),
+      claim: claim && { by: claim.by, count: claim.count, face: claim.face ?? null },
+      players: s.players.map(p => ({ id: p.id, out: p.out, shots: p.shots, resetAt: p.resetAt, offset: p.offset, count: p.hand.length })),
+      hand: phase === 'turn' && s.players[seat] ? s.players[seat].hand.slice() : [],
+      result: result && { ...result, targets: result.targets.slice(), events: result.events.map(e=>({...e})), shown: result.shown.map(p => ({ id:p.id, values:p.values.slice() })) },
+      winner: phase === 'gameEnd' ? active : null
+    };
+  }
+
+  Object.assign(game, { symbols, modes, wheelSize, DEVIL, JUDGE, rules: { start, act, view, matchesCard, single, used, cursor } });
+})(globalThis.Midnight = {});

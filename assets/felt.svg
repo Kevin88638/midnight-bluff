@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 720">
+  <defs>
+    <radialGradient id="wood"><stop offset=".83" stop-color="#170f0a"/><stop offset=".86" stop-color="#61301a"/><stop offset=".9" stop-color="#a05d2e"/><stop offset=".93" stop-color="#4f2011"/><stop offset=".95" stop-color="#28110c"/><stop offset=".97" stop-color="#81452b"/><stop offset=".99" stop-color="#2e150c"/><stop offset="1" stop-color="#130d09"/></radialGradient>
+    <linearGradient id="gold" x2=".36" y2="1"><stop stop-color="#ffdc91"/><stop offset=".28" stop-color="#966238"/><stop offset=".51" stop-color="#f4bf6e"/><stop offset=".83" stop-color="#60361f"/><stop offset="1" stop-color="#cf8d44"/></linearGradient>
+    <radialGradient id="cloth" cx=".46" cy=".42" r=".59"><stop stop-color="#23624a"/><stop offset=".45" stop-color="#17543f"/><stop offset=".76" stop-color="#144535"/><stop offset="1" stop-color="#051c1b"/></radialGradient>
+    <radialGradient id="rim"><stop offset=".87" stop-color="#021718" stop-opacity="0"/><stop offset=".97" stop-color="#01110e" stop-opacity=".56"/><stop offset="1" stop-color="#010b09" stop-opacity=".93"/></radialGradient>
+    <filter id="grain" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".41" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
+    <filter id="burl" x="0" y="0" width="1" height="1"><feTurbulence type="fractalNoise" baseFrequency=".014 .19" numOctaves="3"/><feColorMatrix type="saturate" values="0"/></filter>
+    <clipPath id="circle"><circle cx="360" cy="360" r="355"/></clipPath>
+    <g id="corner" fill="#dfbc75">
+      <path d="M360 79l7 14-7 14-7-14zm-12 14-6-4-15 5 15 3zm24 0 6 4 15-3-15-5z"/>
+      <path fill="none" stroke="#dfbc75" stroke-width="1.8" d="M350 89q-19-18-47 0t-33 6m100-6q19-18 47 0t33 6M351 99q-10 14-19 4m37-4q10 14 19 4"/>
+      <path d="M312 86q-17-4-27 8 20 2 27-8m96 0q17-4 27 8-20 2-27-8"/>
+    </g>
+  </defs>
+  <circle cx="360" cy="360" r="359" fill="url(#wood)"/>
+  <g clip-path="url(#circle)"><path d="M0 0h720v720H0z" filter="url(#burl)" opacity=".32" style="mix-blend-mode:soft-light"/></g>
+  <g fill="none" stroke="url(#gold)">
+    <circle cx="360" cy="360" r="352" stroke-width="4"/>
+    <circle cx="360" cy="360" r="339" stroke-width="1.5"/>
+    <circle cx="360" cy="360" r="326" stroke-width="4" stroke-dasharray="1 41.67" stroke-linecap="round"/>
+    <circle cx="360" cy="360" r="313" stroke-width="6"/>
+  </g>
+  <circle cx="360" cy="360" r="309" fill="url(#cloth)"/>
+  <g clip-path="url(#circle)" opacity=".34" style="mix-blend-mode:soft-light"><path d="M0 0h720v720H0z" filter="url(#grain)"/></g>
+  <circle cx="360" cy="360" r="309" fill="url(#rim)"/>
+  <g stroke="#e8bc6b" fill="none" opacity=".58"><circle cx="360" cy="360" r="266" stroke-width="2"/><circle cx="360" cy="360" r="259"/><circle cx="360" cy="360" r="277" stroke-dasharray="3 7"/></g>
+  <g opacity=".86"><use href="#corner" transform="rotate(45 360 360)"/><use href="#corner" transform="rotate(135 360 360)"/><use href="#corner" transform="rotate(225 360 360)"/><use href="#corner" transform="rotate(315 360 360)"/></g>
+</svg>

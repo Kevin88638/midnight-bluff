@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#081c1b">
+  <title>午夜牌局 · Midnight Bluff</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="preload" href="assets/saloon-prop.png" as="image" fetchpriority="low">
+  <link rel="prefetch" href="assets/dice-tray.png" as="image">
+  <link rel="icon" href="assets/mark.svg">
+  <script defer src="js/rules.js"></script>
+  <script defer src="js/local.js"></script>
+  <script defer src="vendor/mqtt.min.js"></script>
+  <script defer src="vendor/qrcode.js"></script>
+  <script defer src="js/privacy.js"></script>
+  <script defer src="js/relay.js"></script>
+  <script defer src="js/online.js"></script>
+  <script defer src="js/art.js"></script>
+  <script defer src="js/sound.js"></script>
+  <script defer src="js/effects.js"></script>
+  <script defer src="js/ui.js"></script>
+</head>
+<body>
+  <svg class="defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="g" x2="0" y2="1"><stop stop-color="#fff4bd"/><stop offset=".5" stop-color="#f4c67b"/><stop offset="1" stop-color="#ac692e"/></linearGradient>
+      <linearGradient id="pewter" x1="0.1" y1="0" x2="0.75" y2="1"><stop stop-color="#ecded0"/><stop offset=".19" stop-color="#a59a86"/><stop offset=".34" stop-color="#5e6769"/><stop offset=".56" stop-color="#353c3c"/><stop offset=".76" stop-color="#a79b85"/><stop offset="1" stop-color="#454647"/></linearGradient>
+    </defs>
+    <symbol id="sound" viewBox="0 0 24 24"><path d="M4 9h4l5-5v16l-5-5H4ZM16 8q4 4 0 8M19 4q7 8 0 16"/></symbol>
+    <symbol id="mute" viewBox="0 0 24 24"><path d="M2 9h4l6-5v16l-6-5H2ZM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q5-2.5 10 0 5-2.5 10 0V5q-6-2-10 1v13M5 9q2-1 4 .3m-4 3q2-1 4 .3M15 9q2-1 4-.3m-4 3.3q2-1 4-.3"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M21 12H4m7 7-7-7 7-7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path stroke-width="3" d="m5 12 5 5 9-11"/></symbol>
+    <symbol id="door" viewBox="0 0 24 24"><path d="M3 20h12V3H3v4m0 10v3M1 12h10m-4-4 4 4-4 4M18 4l3 1v13l-3 1"/></symbol>
+    <symbol id="group" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 20v-1a7 6 0 0 1 14 0v1zm13-9a3.5 3.5 0 0 0 0-7m3 10q4 .6 4 6h-3"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="7" y="8" width="13" height="13" rx="2"/><path d="M4 16H3V4q0-1 1-1h11v2"/></symbol>
+    <symbol id="skip" viewBox="0 0 24 24"><path d="m5 5 10 7-10 7zm14 0v14"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 0Q13 11 24 12 13 13 12 24 11 13 0 12 11 11 12 0"/></symbol>
+    <symbol id="wing" viewBox="0 0 120 32"><g fill="currentColor" stroke="none">
+      <path d="M0 15q33-7 65-6C88 10 89 27 115 15 84 23 93 3 73 4 48 3 23 11 0 15M19 18q34-4 57-1l10 5q-20-8-67-4m24 6q19-3 33-3l13 6q-16-6-46-3"/>
+      <path d="M117 10q-7-10-16-7 2 8 16 7m2 11q-9 10-20 8 4-8 20-8"/></g></symbol>
+    <symbol id="prize" viewBox="0 0 56 56">
+      <circle cx="28" cy="28" r="24" stroke-width="4" stroke-dasharray="13 3"/>
+      <circle cx="28" cy="28" r="19"/>
+      <path fill="currentColor" stroke="none" d="M31 14a14 14 0 1 0 10 20Q20 39 31 14m6 4q0 6 6 7-6 0-6 7-1-6-7-7 6-1 7-7"/>
+    </symbol>
+  </svg>
+  <div class="room-art" aria-hidden="true"></div>
+  <div class="fireflies" aria-hidden="true"></div>
+  <header>
+    <button id="back" class="utility" hidden data-action="back"></button>
+    <div class="toolbar">
+      <button id="audio" class="utility sound" data-action="audio" aria-label="关闭音效"></button>
+      <button class="utility" data-action="help" aria-label="游戏规则"><svg class="icon"><use href="#book"/></svg><span>游戏规则</span></button>
+    </div>
+  </header>
+  <main id="app"></main>
+  <div id="notice" role="status"></div>
+  <dialog aria-labelledby="modal-title"></dialog>
+</body>
+</html>
