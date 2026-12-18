@@ -544,6 +544,14 @@ button.skip .icon{width:1em;height:1em}
 .cameo .portrait{width:100%;border:2px solid #d7a866;box-shadow:0 0 0 3px #29170f,0 0 0 4px #b28952,0 4px 15px #000a}
 .cameo .wheel{position:absolute;bottom:-2%;right:-42%;width:69%;filter:drop-shadow(0 1px 2px #000c)}
 .seat b{display:block;font-size:clamp(11px,3.95cqw,19px);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;line-height:1.5;border-radius:12px;padding:0 .64em;margin-top:.25em;border:1px solid #997448;background:#101717;box-shadow:0 3px 8px #0009}
+.seat:has(.seat-info){min-width:78px}
+.seat b.seat-info{display:flex;align-items:center;padding:0}
+.seat-name{padding:0 .45em 0 .55em;overflow:hidden;text-overflow:ellipsis}
+.remaining{flex:none;padding:0 .52em 0 .42em;background:#264239;color:#ffdf96;border-left:1px solid #977441;font-variant-numeric:tabular-nums}
+@container (max-width:220px){
+  .west .seat-info{transform:translateX(-8px)}
+  .east .seat-info{transform:translateX(8px)}
+}
 .seat.current b{background:linear-gradient(#ffe6a9,#e2b367);color:#331a0b;border-color:#fff2c1}
 .seat.current .portrait{box-shadow:0 0 0 3px #402207,0 0 0 5px #ffde7c,0 0 20px 6px #ffc64a87}
 .seat.out .cameo{filter:grayscale(1);opacity:.64}

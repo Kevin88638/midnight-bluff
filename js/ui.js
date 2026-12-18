@@ -252,9 +252,11 @@
       const current = p.id === t.active && !['reveal','gameEnd'].includes(t.phase);
       const last = t.result?.events.find(e=>e.id===p.id && e.cycleAt==null);
       const title = player(p.id) + (me?' · 你':'');
+      const showCount = t.mode === 'cards' && !p.out;
       return `<div data-seat="${p.id}" class="seat ${spots[t.players.length][p.id]} ${current?'current':''} ${p.out?'out':''}" title="${title}">
         <div class="cameo">${avatar(p.id)}${dial(p, last?.slot)}</div>
-        <b>${title}</b>
+        ${showCount ? `<b class="seat-info"><span class="seat-name">${title}</span>
+          <span class="remaining" aria-label="剩余手牌 ${p.count} 张">${p.count} 张</span></b>` : `<b>${title}</b>`}
         ${p.out?'<span class="eliminated">出局</span>':''}
       </div>`;
     }).join('')}</div>`;

@@ -89,6 +89,7 @@ for (const mode of ['cards', 'dice']) for (const count of [2, 3, 4]) {
         if (table.claim) assert.ok(!('values' in table.claim));
         for (const p of table.players) {
           assert.ok(!('hand' in p));
+          assert.equal(p.count, g.players[p.id].hand.length);
           assert.equal(p.shots, g.players[p.id].shots);
           assert.equal(p.out, g.players[p.id].out);
         }

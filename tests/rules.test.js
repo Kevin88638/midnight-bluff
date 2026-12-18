@@ -75,6 +75,7 @@ test('跳过空手玩家，最后一人必须质疑，假牌出局后顺延先�
   assert.equal(s.active, 1);
   act(s, 1, play(0, 1));
   assert.equal(view(s, 2).forced, true);
+  assert.deepEqual(view(s, null).players.map(p => p.count), [0,0,4]);
   invalid(s, 2, play(0));
   act(s, 2, challenge); act(s, s.active, shoot, hit);
   assert.equal(s.result.matches, 1);
@@ -82,6 +83,7 @@ test('跳过空手玩家，最后一人必须质疑，假牌出局后顺延先�
   assert.equal(s.active, 2);
   act(s, 2, next);
   assert.deepEqual(s.players[1].hand, []);
+  assert.deepEqual(view(s, 2).players.map(p => p.count), [5,0,5]);
   act(s, 2, play(0));
   assert.equal(s.active, 0);
 });
@@ -276,6 +278,7 @@ test('同机交接时隐藏手牌，遮盖期间无法出牌', () => {
   assert.equal(v.seat, null);
   assert.deepEqual(v.table.hand, []);
   assert.equal(v.table.claim.count, 1);
+  assert.deepEqual(v.table.players.map(p => p.count), [4,5]);
   assert.equal(v.table.active, 1);
 });
 
