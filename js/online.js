@@ -13,13 +13,18 @@
   function project(state, seat) {
     const { players, game, rev } = state;
     const table = game ? court.rules.view(game, seat) : null;
-    return { rev, seat, mode: state.mode, names: players.map(p => p.name), table };
+    return { rev, seat, mode: state.mode, diceCount: state.diceCount ?? 4, names: players.map(p => p.name), table };
   }
 
   function apply(state, seat, move) {
-    if (move.type === 'start') {
+    if (move.type === 'diceCount') {
+      if (seat !== 0 || state.game || state.mode !== 'dice' || !court.diceCounts.includes(move.count)) {
+        throw Error('仅房主可在开局前选择每人 4–8 枚骰子');
+      }
+      state.diceCount = move.count;
+    } else if (move.type === 'start') {
       if (seat !== 0 || state.game) throw Error('只有房主可以开局');
-      state.game = court.rules.start(state.players.length, state.mode);
+      state.game = court.rules.start(state.players.length, state.mode, Math.random, state.diceCount);
     } else {
       if (!state.game) throw Error('游戏还未开始');
       if (move.type === 'next' && seat !== 0) throw Error('只有房主可以开启下一轮');
@@ -47,6 +52,13 @@
     }
     const { me, state } = record;
     const host = !!state;
+    // 旧存档可能停在裁决选人之后。尚未结算时把决定权还给出牌者。
+    const savedGame = state?.game;
+    if (savedGame?.phase === 'wheel' && savedGame.result.special === court.JUDGE &&
+        savedGame.active !== savedGame.claim.by) {
+      savedGame.active = savedGame.claim.by;
+      state.rev++;
+    }
     const secure = await channel(room, me, host);
     let unlock;
     if (host && globalThis.navigator?.locks) {

@@ -3,6 +3,7 @@
   'use strict';
   const symbols = ['A', 'K', 'Q', 'Joker', '恶魔', '裁决'];
   const JOKER = 3, DEVIL = 4, JUDGE = 5, wheelSize = 6;
+  const diceCounts = [4,5,6,7,8];
   const modes = { cards: '暗牌局', dice: '骰盅局' };
   const assert = (ok, message) => { if (!ok) throw new Error(message); };
   const roll = (rng, range) => Math.floor(rng() * range);
@@ -34,16 +35,17 @@
     }
     for (const p of s.players) {
       p.hand = p.out ? [] : s.mode === 'cards' ? deck.splice(-5) :
-        Array.from({ length: 4 }, () => roll(rng, 6) + 1);
+        Array.from({ length: s.diceCount ?? 4 }, () => roll(rng, 6) + 1);
     }
     return s;
   }
 
-  function start(count, mode, rng = Math.random) {
+  function start(count, mode, rng = Math.random, diceCount = 4) {
     assert(Number.isInteger(count) && count >= 2 && count <= 4, '需要 2–4 位玩家');
     assert(mode === 'cards' || mode === 'dice', '未知玩法');
-    const players = Array.from({ length: count }, (_, id) => ({ id, shots: 0, resetAt: null, offset: 0, out: false }));
-    return deal({ players, mode, active: 0, round: 0 }, rng);
+    assert(mode !== 'dice' || diceCounts.includes(diceCount), '每人只能选择 4–8 枚骰子');
+    const players = Array.from({ length: count }, (_, id) => ({ id, shots: 0, resetAt: null, cycleAt: 0, offset: 0, out: false }));
+    return deal({ players, mode, diceCount: mode === 'dice' ? diceCount : null, active: 0, round: 0 }, rng);
   }
 
   function after(s, from, includeEmpty) {
@@ -64,7 +66,8 @@
 
   // 只有普通牌与 Joker 能一起打出。
   const single = n => n === DEVIL || n === JUDGE;
-  const used = p => p.shots - (p.resetAt ?? 0);
+  // cycleAt 标记自然换轮盘，resetAt 只标记整场唯一的主动重转。
+  const used = p => p.shots - Math.max(p.cycleAt ?? 0, p.resetAt ?? 0);
   const cursor = p => (p.offset + used(p)) % wheelSize;
   const matchesCard = (value, target, count) =>
     value === target || value === JOKER || (single(value) && count === 1);
@@ -97,20 +100,31 @@
 
   function resolveWheel(s, spin, rng) {
     const r = s.result, p = s.players[s.active];
-    assert(!p.out && r.targets[r.events.length] === p.id, '不在本轮名单中');
+    const target = s.players[r.targets[r.events.length]];
+    const owner = r.special === JUDGE ? s.claim.by : target?.id;
+    assert(!p.out && target && !target.out && owner === p.id, '不在本轮名单中');
     if (spin) {
       assert(p.resetAt === null, '本场重转机会已使用');
       p.resetAt = p.shots;
       p.offset = roll(rng, wheelSize);
     }
     const slot = cursor(p);
-    p.out = roll(rng, wheelSize - used(p)) === 0;
+    target.out = roll(rng, wheelSize - used(p)) === 0;
     p.shots++;
-    r.events.push({ id:p.id, slot, spin, spared:!p.out });
+    // id 是轮盘持有者，target 是承担结果的人。保留旧周期用于过场和结算回放。
+    const event = { id:p.id, target:target.id, slot, spin, spared:!target.out };
+    if (target.out && !p.out) {
+      event.cycleAt = p.cycleAt ?? 0;
+      event.offset = p.offset;
+      p.cycleAt = p.shots;
+      p.offset = 0;
+    }
+    r.events.push(event);
     if (r.events.length < r.targets.length) {
       s.active = r.targets[r.events.length];
       return;
     }
+    // 沿用原来的先手顺序，以首位接受判定者为准。
     const first = r.targets[0];
     s.active = s.players[first].out ? after(s, first, true) : first;
     s.phase = living(s).length === 1 ? 'gameEnd' : 'reveal';
@@ -126,8 +140,8 @@
       const id = action.target;
       assert(action.type === 'choose' && Number.isInteger(id) && s.players[id] && !s.players[id].out,
         '请选择一位仍在场的玩家');
+      // 选人后仍由裁决者决定是否使用自己的重转机会。
       s.result.targets.push(id);
-      s.active = id;
       s.phase = 'wheel';
       return s;
     }
@@ -170,14 +184,14 @@
   function view(s, seat) {
     const { round, turn, phase, active, mode, target, result, claim } = s;
     return {
-      round, turn, phase, active, mode, target, ...limits(s),
+      round, turn, phase, active, mode, target, diceCount: mode === 'dice' ? s.diceCount ?? 4 : null, ...limits(s),
       claim: claim && { by: claim.by, count: claim.count, face: claim.face ?? null },
-      players: s.players.map(p => ({ id: p.id, out: p.out, shots: p.shots, resetAt: p.resetAt, offset: p.offset, count: p.hand.length })),
+      players: s.players.map(p => ({ id: p.id, out: p.out, shots: p.shots, resetAt: p.resetAt, cycleAt: p.cycleAt ?? 0, offset: p.offset, count: p.hand.length })),
       hand: phase === 'turn' && s.players[seat] ? s.players[seat].hand.slice() : [],
       result: result && { ...result, targets: result.targets.slice(), events: result.events.map(e=>({...e})), shown: result.shown.map(p => ({ id:p.id, values:p.values.slice() })) },
       winner: phase === 'gameEnd' ? active : null
     };
   }
 
-  Object.assign(game, { symbols, modes, wheelSize, DEVIL, JUDGE, rules: { start, act, view, matchesCard, single, used, cursor } });
+  Object.assign(game, { symbols, modes, diceCounts, wheelSize, DEVIL, JUDGE, rules: { start, act, view, matchesCard, single, used, cursor } });
 })(globalThis.Midnight = {});

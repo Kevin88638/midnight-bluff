@@ -227,3 +227,75 @@ test('恶魔牌结算中刷新，保留座位、轮到的人、重转消耗，�
     assert.equal(table.players[1].resetAt, 0);
   }
 });
+
+test('客人打裁决牌，另一人被指定。刷新后仍由裁决者操作，所有座位得到同一判定',async()=>{
+  const {device}=setup();
+  let h=await device('甲');
+  const a=await device('乙',h),b=await device('丙',h);
+  const group=[h,a,b];
+  await until(()=>group.every(d=>d.info.view.names.length===3));
+  const start=h.court.rules.start;
+  h.court.rules.start=(...args)=>{
+    const s=start(...args);
+    s.players[1].hand[0]=5;
+    s.players[1].shots=2;
+    s.players[2].shots=4;
+    return s;
+  };
+  await move(group,0,{type:'start'});
+  await move(group,0,{type:'play',indices:[0]});
+  await move(group,1,{type:'play',indices:[0]});
+  await move(group,2,{type:'challenge'});
+  await move(group,1,{type:'choose',target:2});
+  const checkpoint=h.record().state;
+  assert.equal(checkpoint.game.active,1);
+  h.client.close();h=await device('甲',h,h.storage);group[0]=h;
+  for(const d of [a,b]) d.line.status(true,0);
+  await until(()=>group.every(d=>!d.info.status && d.info.view.rev===checkpoint.rev));
+  b.client.dispatch({type:'respin'});await until(()=>!b.info.busy);
+  assert.deepEqual(h.record().state,checkpoint);
+  const act=h.court.rules.act;
+  h.court.rules.act=(s,seat,a)=>act(s,seat,a,()=>0);
+  await move(group,1,{type:'respin'});
+  for(const d of group){
+    const t=d.info.view.table;
+    assert.equal(t.phase,'reveal');
+    assert.equal(t.result.events.length,1);
+    assert.equal(t.result.events[0].id,1);
+    assert.equal(t.result.events[0].target,2);
+    assert.deepEqual(t.players.map(p=>p.shots),[0,3,4]);
+    assert.deepEqual(t.players.map(p=>p.out),[false,false,true]);
+    assert.equal(t.players[1].resetAt,2);
+    assert.equal(t.players[1].cycleAt,3);
+    assert.equal(t.players[2].resetAt,null);
+  }
+});
+
+test('只有房主能在开局前调整骰子数，8 枚的配置、手牌与进度可以恢复',async()=>{
+  const {device}=setup('dice');
+  let h=await device('甲');
+  const a=await device('乙',h);
+  const group=[h,a];
+  await until(()=>h.info.view.names.length===2);
+  for (const count of [3,9,7.5]) assert.throws(()=>h.client.dispatch({type:'diceCount',count}));
+  a.client.dispatch({type:'diceCount',count:5});await until(()=>!a.info.busy);
+  assert.equal(h.info.view.diceCount,4);
+  await move(group,0,{type:'diceCount',count:8});
+  assert.equal(a.info.view.diceCount,8);
+  await move(group,0,{type:'start'});
+  assert.throws(()=>h.client.dispatch({type:'diceCount',count:6}));
+  const old=a.info.view;
+  h.client.close();h=await device('甲',h,h.storage);group[0]=h;
+  a.line.status(true,0);
+  await until(()=>!a.info.status);
+  assert.deepEqual(a.info.view,old);
+  for (const d of group){
+    assert.equal(d.info.view.table.total,16);
+    assert.equal(d.info.view.table.hand.length,8);
+    assert.equal(d.info.view.table.diceCount,8);
+  }
+  await move(group,0,{type:'bid',face:6,count:16});
+  assert.equal(a.info.view.table.forced,true);
+  await move(group,1,{type:'challenge'});
+  assert.deepEqual(a.info.view.table.result.shown.map(p=>p.values.length),[8,8]);
+});

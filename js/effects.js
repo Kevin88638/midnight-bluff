@@ -13,6 +13,7 @@
     if (box) {
       box.classList.remove('rolling');
       box.querySelectorAll('.cube>span').forEach(cube => cube.style.removeProperty('transform'));
+      done?.();
       return;
     }
     el.className = 'film';
@@ -23,7 +24,7 @@
   reduced.addEventListener?.('change', () => { if (reduced.matches) stop(); });
 
   // 这里仅演出房主已发给本人的点数。每次落地同时触发声音，不卡住叫点。
-  function shake(box) {
+  function shake(box, done) {
     if (reduced.matches || document.hidden) return;
     stop();
     const cubes = [...box.querySelectorAll('.cube>span')];
@@ -33,10 +34,14 @@
       [100, 310, 546, 814, 1058, 1216, 1310],
       [154, 375, 639, 916, 1120, 1244],
       [76, 258, 512, 781, 1006, 1158, 1250],
-      [203, 473, 704, 962, 1180, 1345, 1420]
+      [203, 473, 704, 962, 1180, 1345, 1420],
+      [124, 342, 579, 873, 1112, 1301],
+      [180, 426, 652, 938, 1170, 1330],
+      [85, 268, 561, 743, 1022, 1268, 1380],
+      [214, 495, 725, 990, 1190, 1360, 1450]
     ];
     box.classList.add('rolling');
-    const scene = track = { box, frame: 0 };
+    const scene = track = { box, done, frame: 0 };
     const hits = cubes.map(() => 0);
     function frame(now) {
       if (scene !== track) return;
@@ -47,7 +52,7 @@
         let impact;
         while (ms >= times[hits[i]]) impact = times[hits[i]++];
         const left = Math.max(0, 1-ms/end);
-        if (impact !== undefined && ms-impact < 80) sfx.clack(.21 + .77*left, i);
+        if (impact !== undefined && ms-impact < 80) sfx.clack((.21 + .77*left) * Math.sqrt(4/cubes.length), i % 4);
         const prev = times[hits[i]-1] || 0, next = times[hits[i]];
         const u = next ? (ms-prev)/(next-prev) : 0;
         const lift = 4*u*(1-u)*Math.min(1, left*2.4);
@@ -66,7 +71,7 @@
     stop();
     if (reduced.matches || document.hidden) return done();
     const cards = [...el.querySelectorAll('.flip')];
-    const inspect = cards.length ? 220 + (cards.length-1)*500 + 900 + 460 : 1510;
+    const inspect = cards.length ? 220 + (cards.length-1)*500 + 900 + 460 : 1510 + 90 * Math.max(0, (result.shown?.[0]?.values.length ?? 4) - 4);
     const judgment = inspect + 1050;
     const tension = 0, release = 2760;
     const end = event ? release + 1230 : judgment + 1170;

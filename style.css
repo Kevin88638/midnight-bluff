@@ -719,7 +719,7 @@ button.skip .icon{width:1em;height:1em}
   .layout .round-table .pot .pot-cards{margin:1cqw auto}
 }
 
-/* 私人骰盒。3:1 俯视木盒，四颗骰子在玻璃盖下面各自滚动。 */
+/* 私人骰盒。3:1 俯视木盒，骰子在玻璃盖下面各自滚动。 */
 .layout .hand.roll{width:min(100%,68svh,510px);margin-inline:auto;container-type:inline-size}
 .dice-box{
   display:flex;align-items:center;justify-content:space-between;position:relative;
@@ -786,4 +786,96 @@ button.skip .icon{width:1em;height:1em}
   .layout:has(.bidder) .actions{margin-top:1.4svh}
   .layout:has(.bidder) .round-table{width:min(82%,33svh)}
   .layout:has(.hand:not(.roll)) .round-table{width:min(89%,42.5svh)}
+}
+
+/* 人机与好友玩法在同一层，沿用酒馆的头像和金边。 */
+.openers{display:grid;grid-template-columns:1fr 1fr;gap:2em}
+.openers .primary{padding-inline:.25em;gap:.46em;letter-spacing:.08em;font-size:max(19px,2.6em)}
+.openers .primary:before,.openers .primary:after{width:1.06em}
+.solo-setup>.sub{margin:16px auto;color:#d6cfb9;text-wrap:balance}
+.opponents{display:grid;gap:10px}
+.opponents button{
+  position:relative;display:flex;align-items:center;text-align:left;gap:16px;padding:11px 16px;
+  color:var(--paper);background:#091e1bd1;border:1px solid var(--line);border-radius:9px;
+}
+.opponents .portrait{width:56px;box-shadow:0 0 0 2px #af905d}
+.opponents b{display:block;font-size:20px;letter-spacing:.14em}
+.opponents small{display:block;font:14px/1.6 "PingFang SC","Microsoft YaHei",sans-serif;color:var(--muted);margin-top:2px}
+.opponents [aria-pressed=true]{
+  background:linear-gradient(105deg,#3b5034,#193c32);border-color:var(--gold);color:var(--bright);
+  box-shadow:inset 0 0 0 3px #0d231e,inset 0 0 0 4px #d8b87c54;
+}
+.opponents .tick{position:static;margin-left:auto;width:22px;height:22px;opacity:1;transform:none}
+.opponents [aria-pressed=false] .tick{border:1px solid var(--line);background:none;box-shadow:none}
+.opponents [aria-pressed=false] svg{visibility:hidden}
+@media(max-width:420px),(max-height:700px){
+  .openers .primary{font-size:18px;gap:.32em}
+  .solo-setup>.sub{font-size:13px;margin:12px auto}
+  .opponents button{gap:12px;padding:10px 12px}
+  .opponents .portrait{width:48px}
+  .opponents b{font-size:18px}
+  .opponents small{font-size:13px}
+}
+@media(max-height:780px) and (min-width:761px){
+  .solo-setup{padding-block:21px}
+  .solo-setup>.sub{margin:10px auto}
+  .solo-setup>.primary{margin-top:6px}
+}
+@media(max-height:590px) and (orientation:portrait){
+  .home main{padding-top:90px}
+  .solo-setup{padding-block:13px}
+}
+@media(max-height:670px){
+  .solo-setup .crest{display:none}
+  .opponents .portrait{width:39px}
+  .opponents button{padding-block:6px}
+  .solo-setup>.primary{margin-top:4px}
+}
+
+.thinking>span{display:inline-block;text-align:left;letter-spacing:.05em;width:1em;color:var(--gold)}
+@media(prefers-reduced-motion:no-preference){
+  .thinking.active>span{animation:ponder 1.3s steps(4,end) infinite}
+  @keyframes ponder{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 -32% 0 0)}}
+}
+.record.ruling b{max-width:60cqw}
+.record.ruling small{overflow-wrap:anywhere}
+.dice-setting{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;margin:15px 0;
+  color:var(--gold);font:700 15px var(--serif)
+}
+.dice-setting>span{flex:none}
+.dice-setting>div{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;width:min(72%,250px)}
+.dice-setting button{
+  border-radius:6px;padding:0;min-height:40px;color:var(--bright);font:700 19px var(--roman);
+  background:#0c221d;border:1px solid var(--line)
+}
+.dice-setting button[aria-pressed=true]{
+  color:#382316;background:linear-gradient(#ffeab3,#d7a35e);border-color:var(--bright);
+  box-shadow:0 2px 8px #030d0a80,inset 0 0 0 2px #946533
+}
+.dice-box[data-count="5"] .cube{font-size:3.03cqw}
+.dice-box:is([data-count="6"],[data-count="7"],[data-count="8"]){
+  display:grid;grid-template-columns:repeat(8,1fr);justify-items:center;align-content:center;
+  padding-inline:16%;row-gap:1.65cqw
+}
+.dice-box[data-count="6"]{grid-template-columns:repeat(6,1fr);padding-inline:20%}
+.dice-box:is([data-count="6"],[data-count="7"],[data-count="8"]) .cube{
+  grid-column:span 2;font-size:2.33cqw
+}
+.dice-box[data-count="7"] .cube:nth-child(5){grid-column:2/span 2}
+.layout .film .dice-proof:not([data-count="4"])>div{gap:1.1cqw}
+.layout .film .dice-proof:not([data-count="4"]) .toss{
+  font-size:min(2.25cqw,1.18svh,10px);padding:.22em;border-width:1px
+}
+.layout .film .dice-proof:is([data-count="7"],[data-count="8"]) .toss{font-size:min(1.87cqw,1.11svh,9px)}
+.layout .film .dice-proof:is([data-count="7"],[data-count="8"]) b{width:16cqw}
+@media(max-height:785px){
+  .setup .panel:has(.dice-setting)>.crest{display:none}
+  .setup .dice-setting{margin:10px auto}
+  .setup .panel:has(.dice-setting)>.rule{margin-block:9px}
+}
+@media(max-height:630px){
+  .solo-setup:has(.dice-setting) .opponents{gap:6px}
+  .solo-setup:has(.dice-setting)>.sub{margin-block:6px}
+  .solo-setup:has(.dice-setting) .opponents button{padding-block:4px}
 }

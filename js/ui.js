@@ -17,8 +17,10 @@
   const rule = text => `<div class="rule"><span>${text}</span></div>`;
   const panel = (text, css = '') => `<section class="panel ${css}">${text}</section>`;
   const player = id => esc(info.view.names[id]);
+  const avatar = id => portrait(info.solo ? info.view.portraits[id] : id);
+  const opponents = new Set([1]);
   let session, info, screen, mode = 'cards', count = 2, pendingConnect = 0, toastTimer;
-  let selected = [], bid, leaving = false;
+  let selected = [], bid, leaving = false, diceCount = 4;
   const lastShake = []; // 同机每个座位单独记录，叫点和换手不重复摇骰。
   function toast(message) {
     const el = document.querySelector('#notice');
@@ -49,7 +51,10 @@
         </button>`).join('')}
       </div>
       <div class="start">
-        ${primary(shareable ? 'create' : 'local',shareable ? '创建房间' : '同机开局')}
+        <div class="openers">
+          ${primary('solo','人机对战')}
+          ${primary(shareable ? 'create' : 'local',shareable ? '创建房间' : '同机开局')}
+        </div>
         <div class="pair">
           ${shareable ? action('local', icon('group')+'同机对战') : action('create', icon('plus')+'创建房间')}
           ${action('join',icon('door')+'加入房间')}
@@ -58,14 +63,29 @@
       <div class="caption">${icon('star')} 2 – 4 人 ${icon('star')}</div>
     </div>`);
   }
+  function syncBot() {
+    if (!info?.solo) return;
+    const waiting = leaving || document.hidden || dialog.open ||
+      app.querySelector('[data-action="skip"], .dice-box.rolling, .pot-cards.dealt');
+    if (waiting) session.pause();
+    else session.ready();
+    const status = app.querySelector('.thinking');
+    if (status) status.classList.toggle('active', !waiting);
+  }
+  document.addEventListener('visibilitychange', syncBot);
   dialog.addEventListener('close', () => {
     if (!dialog.open) dialog.replaceChildren();
+    syncBot();
   });
   function popup(title, html) {
+    if (info?.solo) session.pause();
     dialog.innerHTML = `${action('close',icon('close') + '<span class="sr">关闭</span>', 'plain close')}
       <h2 id="modal-title">${title}</h2>${html}`;
     dialog.showModal();
     dialog.scrollTop = 0;
+  }
+  function thinking(t) {
+    return `<span class="thinking">${player(t.active)} 正在思考<span aria-hidden="true">...</span></span>`;
   }
   function help() {
     const selectedMode = info?.view?.mode || mode;
@@ -78,19 +98,38 @@
         <p>每人 5 张，选 1–3 张暗扣，声称都是本轮目标。Joker 万能。下家可接着出牌或质疑上家。只要翻出一张假牌就质疑成功。</p>
         <p>以下两种牌只能单出，没人质疑就不发动。</p>
         <p><b>恶魔牌</b>　除出牌者外，所有在场玩家从质疑者开始依次开枪，包括手牌已出完的人。</p>
-        <p><b>裁决牌</b>　由出牌者指定一名在场玩家开枪，也可以指定自己。</p>
+        <p><b>裁决牌</b>　出牌者选一名在场玩家，也能选自己。由出牌者使用自己的轮盘并决定是否重转。若命中，只有目标出局。若出牌者仍在场，轮盘开启新周期，已用的重转机会不会恢复。</p>
         <p>手牌出完者本轮跳过出牌。只剩一人有牌时必须质疑。</p>`,
-      dice: `<h3>骰盅局</h3><p>每位在场玩家各有 4 枚骰子，只能看自己的。叫「3 个 5」代表你认为全桌至少有 3 枚骰子是 5 点。1 点只算 1 点。</p>
+      dice: `<h3>骰盅局</h3><p>开局前可选每人 4–8 枚骰子，只能看自己的。叫「3 个 5」代表你认为全桌至少有 3 枚骰子是 5 点。1 点只算 1 点。</p>
         <p>下家可以增加数量并任选点数，或保持数量并提高点数。比如「3 个 5」之后，可以叫「3 个 6」或「4 个 1」。</p>
         <p>也可以质疑并开盅。全桌符合的骰子数少于叫的数量，算上家说谎。已经叫到最大时只可质疑。</p>`
     };
     popup('游戏规则', `<div class="manual">${details[selectedMode]}${common}${screen==='play'?'':details[selectedMode==='cards'?'dice':'cards']}
-      <p class="sub">本轮第一位开枪的人下轮先手，出局则顺延。联机由房主开始下一轮。</p></div>`);
+      <p class="sub">本轮第一位接受判定的人下轮先手，出局则顺延。联机由房主开始下一轮。</p></div>`);
   }
 
+  function dicePicker(value, editable = true) {
+    return `<div class="dice-setting"><span>每人骰子</span>${editable ?
+      `<div role="group" aria-label="每人骰子数量">${game.diceCounts.map(n =>
+        `<button type="button" data-dice="${n}" aria-label="${n} 枚" aria-pressed="${value === n}">${n}</button>`).join('')}</div>` :
+      `<b>${esc(value)} 枚</b>`}</div>`;
+  }
+  function setupSolo() {
+    display('setup', panel(`${crest()}<h2>人机对战</h2>${rule(modes[mode])}
+      ${mode === 'dice' ? dicePicker(diceCount) : ''}
+      <p class="sub">选 1–3 位对手入座</p>
+      <div class="opponents" role="group" aria-label="选择电脑对手">
+        ${game.bots.profiles.map((bot,i) => `<button data-bot="${i}" aria-pressed="${opponents.has(i)}">
+          ${portrait(i+1)}<span><b>${bot.name}</b><small>${bot.style}</small></span>
+          <span class="tick">${icon('check')}</span></button>`).join('')}
+      </div>
+      <p class="sub">对手只看自己的${mode==='cards'?'手牌':'骰子'}，会适应你的打法。</p>
+      ${primary('soloStart','开始游戏',!opponents.size)}`, 'solo-setup'));
+  }
   function setupLocal(values = []) {
     display('setup',panel(`${crest()}<h2>同机对战</h2>${rule(modes[mode])}
       <div class="sizes">${[2,3,4].map(n=>`<button data-size="${n}" aria-pressed="${count===n}">${n} 人</button>`).join('')}</div>
+      ${mode === 'dice' ? dicePicker(diceCount) : ''}
       <form id="localForm">
         ${Array.from({length:count},(_,i)=>`<label class="nickname">${portrait(i)}
           <input name="nick" maxlength="10" autocomplete="off" placeholder="玩家 ${i+1}" value="${esc(values[i]||'')}" aria-label="玩家 ${i+1} 的昵称"></label>`).join('')}
@@ -148,7 +187,7 @@
         <div><p>扫码或打开链接<br>输入昵称加入</p>${action('copy',icon('copy')+'复制邀请链接')}</div></div>`;
     }
     display('lobby',panel(`${rule(modes[view.mode]+' · 房间号')}<h2 class="code">${room}</h2>
-      ${qr}<h3>入座玩家 <small>${view.names.length} / 4</small></h3>
+      ${qr}${view.mode === 'dice' ? dicePicker(view.diceCount, host) : ''}<h3>入座玩家 <small>${view.names.length} / 4</small></h3>
       <div class="roster">${view.names.map((_,i)=>`<div>${portrait(i)}<b>${player(i)}</b>
         ${i===view.seat?'（你）':''}<span>${i===0?'房主':'已入座'}</span></div>`).join('')}</div>
       <p class="sub">${warning || (host ? '2–4 人即可开局，房主请保持页面打开。' : '等待房主开局…')}</p>
@@ -209,12 +248,12 @@
   function seats(t) {
     const spots = {2:['south','north'],3:['south','nw','ne'],4:['south','west','north','east']};
     return `<div class="seats">${t.players.map(p => {
-      const me = !info.local && info.view.seat === p.id;
+      const me = !info.local && !info.solo && info.view.seat === p.id;
       const current = p.id === t.active && !['reveal','gameEnd'].includes(t.phase);
-      const last = t.result?.events.find(e=>e.id===p.id);
+      const last = t.result?.events.find(e=>e.id===p.id && e.cycleAt==null);
       const title = player(p.id) + (me?' · 你':'');
       return `<div data-seat="${p.id}" class="seat ${spots[t.players.length][p.id]} ${current?'current':''} ${p.out?'out':''}" title="${title}">
-        <div class="cameo">${portrait(p.id)}${dial(p, last?.slot)}</div>
+        <div class="cameo">${avatar(p.id)}${dial(p, last?.slot)}</div>
         <b>${title}</b>
         ${p.out?'<span class="eliminated">出局</span>':''}
       </div>`;
@@ -234,7 +273,7 @@
       <div class="cloth"></div>
       <div class="pot">
         <small>${cards?'本轮目标':'全桌骰子'}</small>
-        <b>${cards?symbols[t.target]:(t.result?t.result.shown.length*4:t.total)+' 枚'}</b>
+        <b>${cards?symbols[t.target]:(t.result?t.result.shown.length*(t.diceCount ?? 4):t.total)+' 枚'}</b>
         <div class="pot-cards${justPlayed && cards ? ' dealt' : ''}">${center}</div>
         <span>${!c?'等待首次'+(cards?'出牌':'叫点'):claimText(t)}</span>
         ${c?`<small class="speaker">${player(c.by)} 声称</small>`:''}
@@ -269,17 +308,19 @@
   function desk(t) {
     const { seat } = info.view;
     const cards = t.mode === 'cards', mine = t.active === seat, alive = !t.players[seat].out;
-    const prompt = mine ? '轮到你了' : '等待 ' + player(t.active) + ' ' + (cards?'出牌':'叫点');
+    const prompt = mine ? '轮到你了' : info.solo ? thinking(t) : '等待 ' + player(t.active) + ' ' + (cards?'出牌':'叫点');
+    const notice = !info.solo ? '牌局会自动同步' : !t.claim ? '本轮由对手先手' :
+      player(t.claim.by) + (cards ? ' 刚刚声称有 ' : ' 刚刚叫了 ') + claimText(t);
     const own = !alive ? '你已出局，可以继续观战' : !t.hand.length ? '你已出完手牌，等待本轮结束' :
       cards ? '你的手牌' : '你的骰子';
     const hand = cards ? `<div class="hand">${t.hand.map((n,i) =>
       `<button data-card="${i}" aria-pressed="false" ${!mine||t.forced?'disabled':''}>${card(n)}<span class="pick">${icon('check')}</span></button>`).join('')}</div>` :
       alive ? `<div class="hand roll" role="img" aria-label="你的骰子，${t.hand.join(' 点、')} 点">
-        <div class="dice-box" aria-hidden="true">${t.hand.map(cube).join('')}</div>
+        <div class="dice-box" data-count="${t.hand.length}" aria-hidden="true">${t.hand.map(cube).join('')}</div>
       </div>` : '';
     return `<div class="personal">
-      <h2>${prompt}</h2>${rule(own)}${hand}
-      <div id="controls">${mine ? controls(t) : '<p class="hint">牌局会自动同步</p>'}</div>
+      <h2 role="status">${prompt}</h2>${rule(own)}${hand}
+      <div id="controls">${mine ? controls(t) : `<p class="hint">${notice}</p>`}</div>
     </div>`;
   }
   function refreshBid() {
@@ -297,38 +338,49 @@
     app.querySelectorAll('[data-card]').forEach((btn,index)=>btn.setAttribute('aria-pressed',selected.includes(index)));
     const kind = t.hand[selected[0]];
     app.querySelector('#controls .hint').textContent = kind===DEVIL ? '恶魔单出 · 被质疑时，其他人全部开枪。' :
-      kind===JUDGE ? '裁决单出 · 被质疑时，你可指定任意一人开枪。' :
+      kind===JUDGE ? '裁决单出 · 你的轮盘判定，目标承担结果。' :
       '选 1–3 张牌，Joker 万能。';
     const button = app.querySelector('[data-action=play]');
     button.disabled = !selected.length;
     button.textContent = selected.length ? `打出 ${selected.length} 张 ${symbols[t.target]}` : '请选择手牌';
     effects.rustle();
   }
+  // 裁决已结束旧周期时，回放仍显示判定那一刻的轮盘，桌面则显示新周期。
+  function eventWheel(t, e) {
+    const p = t.players[e.id];
+    return e.cycleAt == null ? p : {...p, cycleAt:e.cycleAt, offset:e.offset};
+  }
   function wheelRecords(t) {
-    return `<div class="records">${t.result.events.map(e=>
-      `<div class="record ${e.spared?'safe':'lost'}">${dial(t.players[e.id],e.slot)}
-        <div><b>${player(e.id)}</b><small>${e.spin?'重转 · ':''}${e.spared?'空响':'出局'}</small></div>
-      </div>`).join('')}</div>`;
+    return `<div class="records">${t.result.events.map(e => {
+      const judge = t.result.special === JUDGE, target = e.target ?? e.id;
+      const result = judge ? player(target)+(e.spared?' 安全':' 出局') : e.spared?'空响':'出局';
+      return `<div class="record ${e.spared?'safe':'lost'} ${judge?'ruling':''}">
+        ${dial(eventWheel(t,e),e.slot,e.cycleAt!=null)}
+        <div><b>${player(e.id)}${judge?' 的轮盘':''}</b>
+        <small>${e.spin?'重转 · ':''}${result}${e.cycleAt!=null?' · 轮盘更新':''}</small></div>
+      </div>`;
+    }).join('')}</div>`;
   }
 
   function outcome(t, animation) {
     const r=t.result, final=t.phase==='gameEnd', mine=info.local||t.active===info.view.seat;
     const devil=r.special===DEVIL, judge=r.special===JUDGE;
     const intro=animation==='proof';
-    const label=devil?'恶魔牌 · 出牌者以外全员开枪':judge?'裁决牌 · 由出牌者指定一人':'';
+    const label=devil?'恶魔牌 · 出牌者以外全员开枪':judge?'裁决牌 · '+player(t.claim.by)+(r.targets.length?' 裁决 '+player(r.targets[0]):' 指定一人'):'';
     const actor=player(t.active);
     const summary=`<p class="truth" role="status"><b class="${r.honest?'invalid':'valid'}">${r.honest?'质疑失败':'质疑成功'}</b>
       ${label || (t.mode==='cards' ? r.honest?'全部符合目标':'有 '+(t.claim.count-r.matches)+' 张假牌' :
         `实际有 ${r.matches} 个 ${t.claim.face} 点`)}</p>`;
     let content, footer;
     if (animation==='impact') {
-      const e=r.events.at(-1), p=t.players[e.id];
+      const e=r.events.at(-1), p=eventWheel(t,e);
       // 先标出本次位置，揭晓后才出现新叉号和下一格。
       const before={...p,shots:p.shots-1,out:false};
       content=`<div class="interlude">
-        ${rule(e.spin?'重转轮盘':'命运轮盘')}<h2>${player(e.id)}</h2>
+        ${rule(judge ? player(e.id)+(e.spin?' 重转轮盘':' 的轮盘') : e.spin?'重转轮盘':'命运轮盘')}
+        <h2>${judge?'裁决目标 · '+player(e.target ?? e.id):player(e.id)}</h2>
         <div class="spotlight">
-          <div class="aim ${e.spin?'respin':''}">${dial(before)}${dial(p,e.slot)}</div>
+          <div class="aim ${e.spin?'respin':''}">${dial(before)}${dial(p,e.slot,e.cycleAt!=null)}</div>
           ${effects.theater()}
         </div>
         <p class="impact" role="status">${e.spared?'空 响':'击 中'}</p>
@@ -336,20 +388,20 @@
     } else if (!intro && t.phase==='choose') {
       content=`<div class="judgment">${rule('裁决牌生效')}${card(JUDGE)}
         <h2>${actor} 指定一人</h2>
-        <p class="sub">${mine?'可以选择自己。':'等待出牌者选择…'}</p></div>`;
+        <p class="sub">${mine?'使用裁决者的轮盘，可以指定自己。':info.solo?thinking(t):'等待出牌者选择…'}</p></div>`;
       footer=mine ? `<div class="targets">${t.players.filter(p=>!p.out).map(p=>
-        `<button class="secondary" data-target="${p.id}">${portrait(p.id)}<span>${player(p.id)}${p.id===t.active?'（自己）':''}</span></button>`).join('')}</div>` : '';
+        `<button class="secondary" data-target="${p.id}">${avatar(p.id)}<span>${player(p.id)}${p.id===t.active?'（自己）':''}</span></button>`).join('')}</div>` : '';
     } else if (!intro && t.phase==='wheel') {
       const p=t.players[t.active], canSpin=p.resetAt===null;
-      const note=judge?'裁决牌 · '+player(t.claim.by)+' 指定':devil?'恶魔牌 · 依次开枪':r.honest?'质疑失败':'质疑成功';
+      const note=judge?'裁决目标 · '+player(r.targets[0]):devil?'恶魔牌 · 依次开枪':r.honest?'质疑失败':'质疑成功';
       content=`<div class="decision">${rule(note)}
         <h2>${actor} 的轮盘</h2>
         ${dial(p)}
-        <p class="sub">金色标记为本次位置，× 为已走过的位置</p>
+        <p class="sub">${judge?'仅目标承担结果，由裁决者决定是否重转。':'金色标记为本次位置，× 为已走过的位置'}</p>
         ${mine?`<p class="spin-note">${canSpin?'整场可重转一次，重转后从新位置开始。':'本场已重转，外圈保留之前的记录。'}</p>`:''}
         ${wheelRecords(t)}</div>`;
       footer=mine ? `<div class="actions wheel-actions">${canSpin?action('respin','重转后开枪'):''}${primary('shoot',canSpin?'直接开枪':'开枪')}</div>` :
-        `<p class="sub">等待 ${actor} 选择…</p>`;
+        `<p class="sub">${info.solo?thinking(t):'等待 '+actor+' 选择…'}</p>`;
     } else {
       const shown=t.mode==='cards' ?
         `<div class="proof">${r.shown[0].values.map(n=>{
@@ -357,7 +409,7 @@
           return `<div class="flip ${match?'valid':'invalid'}" role="img" aria-label="${symbols[n]}，${match?'符合':'不符合'}目标">
             ${card(null)}${card(n)}<span class="stamp">${icon(match?'check':'close')}</span></div>`;
         }).join('')}</div>` :
-        `<div class="dice-proof">${r.shown.map(({id,values})=>`<div><b>${player(id)}</b>
+        `<div class="dice-proof" data-count="${t.diceCount ?? 4}">${r.shown.map(({id,values})=>`<div><b>${player(id)}</b>
           ${values.map((n,i)=>`<span style="--i:${i}" class="toss ${n===t.claim.face?'hit':''}">${cube(n)}</span>`).join('')}</div>`).join('')}</div>`;
       content=`<div class="evidence">
         ${rule(t.mode==='cards'?'翻牌时刻':'开盅时刻')}
@@ -390,7 +442,20 @@
     const box = app.querySelector('.dice-box'), seat = info.view.seat;
     if (box && lastShake[seat] !== t.round) {
       lastShake[seat] = t.round;
-      if (info.local || t.turn === 1) effects.shake(box);
+      if (info.local || t.turn === 1) effects.shake(box, () => {
+        if (box.isConnected && info?.view?.table === t) syncBot();
+      });
+    }
+    if (!animation && info.solo) {
+      const dealt = app.querySelector('.pot-cards.dealt');
+      if (dealt) {
+        // 等实际落牌动画结束；系统减少动态效果或动画取消时也会继续。
+        Promise.allSettled(dealt.getAnimations().map(a => a.finished)).then(() => {
+          if (!dealt.isConnected || info?.view?.table !== t) return;
+          dealt.classList.remove('dealt');
+          syncBot();
+        });
+      } else syncBot();
     }
   }
 
@@ -406,12 +471,17 @@
   }
   function goBack() {
     if (!session || (!info.view && screen === 'connect') || info.view?.table?.phase === 'gameEnd') return home();
-    const reason = info.local ? '离开后，本场进度会清空。' : info.host ?
+    const reason = info.local || info.solo ? '离开后，本场进度会清空。' : info.host ?
       '你是房主，退出将解散整个房间。' : info.view.table ? '你的座位会保留，请使用原浏览器和邀请链接返回。' : '确认离开当前房间？';
     popup('返回酒馆',`<p>${reason}</p><div class="actions">${action('close','留下') + primary('home','退出')}</div>`);
   }
   const actions = {
     back: goBack, home, close: () => dialog.close(), help, copy,
+    solo: setupSolo,
+    soloStart() {
+      session = game.solo([...opponents].sort(), mode, update, diceCount);
+      session.show();
+    },
     local: () => setupLocal(), create: () => entry(true), join: () => entry(false),
     audio() { soundButton(effects.toggle()); },
     skip: effects.stop,
@@ -431,6 +501,20 @@
     } else if (d.mode) {
       mode = d.mode;
       app.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed',b===btn));
+    } else if (d.dice) {
+      const n = Number(d.dice);
+      if (screen === 'lobby') {
+        if (info.host && info.view.diceCount !== n) session.dispatch({type:'diceCount',count:n});
+      } else {
+        diceCount = n;
+        app.querySelectorAll('[data-dice]').forEach(b => b.setAttribute('aria-pressed',b===btn));
+      }
+    } else if (d.bot != null) {
+      const id = Number(d.bot);
+      if (opponents.has(id)) opponents.delete(id);
+      else opponents.add(id);
+      btn.setAttribute('aria-pressed', opponents.has(id));
+      app.querySelector('[data-action="soloStart"]').disabled = !opponents.size;
     } else if (d.size) {
       count = Number(d.size);
       setupLocal([...app.querySelectorAll('input')].map(i => i.value));
@@ -448,7 +532,7 @@
     e.preventDefault();
     const names = [...e.target.querySelectorAll('input')].map((el,i)=>el.value.trim()||'玩家 '+(i+1));
     if (new Set(names).size!==names.length) return toast('请为玩家使用不同昵称');
-    session = game.local(names, mode, update);
+    session = game.local(names, mode, update, diceCount);
     session.show();
   });
   function soundButton(on) {

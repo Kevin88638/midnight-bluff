@@ -69,18 +69,18 @@
     <path stroke="none" fill="#ffc16a" d="m72 76 4 10-4 9-4-9Z"/>
   </g>`;
   // 六格是公开的游戏记录。外圈保留重转前的叉，金色三角指向下一格。
-  function dial(p, last = null) {
+  function dial(p, last = null, completed = false) {
     const used = game.rules.used(p), next = game.rules.cursor(p);
     const positions = [[60,23],[92,41.5],[92,78.5],[60,97],[28,78.5],[28,41.5]];
     const holes = positions.map(([x,y],i) => {
       const crossed = (i-p.offset+6)%6 < used;
-      const tone = p.out && i===last ? 'lost' : i===last ? 'recent' : i===next && !p.out ? 'next' : '';
+      const tone = (completed || p.out) && i===last ? 'lost' : i===last ? 'recent' : i===next && !p.out ? 'next' : '';
       return `<g transform="translate(${x} ${y})" class="socket ${tone}">
         <circle r="15" class="pit"/><circle r="11" class="well"/>
         ${crossed?'<path class="cross" d="M-6-6 6 6M6-6-6 6"/>':''}
       </g>`;
     }).join('');
-    const old = Array.from({length:p.resetAt||0},(_,i)=>
+    const old = Array.from({length:Math.max(0,(p.resetAt??0)-(p.cycleAt??0))},(_,i)=>
       `<path class="archived" transform="rotate(${60*i} 60 60)" d="m57 1 6 6m0-6-6 6"/>`).join('');
     return `<svg viewBox="-7 -7 134 134" class="wheel" role="img" aria-label="本场已开枪 ${p.shots} 次，${p.out?'已出局':p.resetAt===null?'可重转':'已重转'}">
       <circle class="bezel" cx="60" cy="60" r="59"/>
@@ -88,7 +88,7 @@
       ${holes}${old}
       <circle cx="60" cy="60" r="16.5" fill="#0c1516" stroke="url(#g)" stroke-width="2"/>
       <path fill="${p.resetAt===null?'#efd18d':'#8b9391'}" d="M61 48a12 12 0 1 0 10 18 12 12 0 0 1-10-18m6 0 2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>
-      ${p.out?'':`<path class="pointer" transform="rotate(${60*next} 60 60)" d="M52-5h16l-8 12z"/>`}
+      ${p.out||completed?'':`<path class="pointer" transform="rotate(${60*next} 60 60)" d="M52-5h16l-8 12z"/>`}
     </svg>`;
   }
 

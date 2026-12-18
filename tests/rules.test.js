@@ -194,12 +194,18 @@ test('裁决权在出牌者，可选自己、质疑者和其他人，不能选�
     invalid(s,1,choose(2));
     for(const bad of [3,4,-1,'0',null]) invalid(s,0,choose(bad));
     act(s,0,choose(target));
-    assert.equal(s.active,target);
-    invalid(s,target,choose(1));
-    invalid(s,(target+1)%3,respin);
-    act(s,target,shoot,safe);
+    assert.equal(s.active,0);
+    invalid(s,0,choose(1));
+    for (const other of [1,2]) {
+      invalid(s,other,respin);
+      invalid(s,other,shoot);
+    }
+    act(s,0,shoot,safe);
     assert.deepEqual(s.result.targets,[target]);
-    assert.equal(s.players[target].shots,1);
+    assert.equal(s.active,target);
+    assert.equal(s.result.events[0].id,0);
+    assert.equal(s.result.events[0].target,target);
+    assert.equal(s.players[0].shots,1);
     assert.equal(s.players.reduce((a,p)=>a+p.shots,0),1);
   }
 });
@@ -250,7 +256,8 @@ test('600 场可复现的随机牌局均能结束，无人可以质疑自己', (
   for (const mode of ['cards', 'dice']) for (const n of [2, 3, 4]) for (let i = 0; i < 100; i++) {
     const s = start(n, mode, rng);
     while (s.phase !== 'gameEnd') {
-      assert.ok(s.round <= 11*n - 1 && s.turn <= 24*n + 1);
+      // 每次裁决命中至多增加一个新周期，且必须有一名玩家出局。
+      assert.ok(s.round <= 11*n + 6*(n-1) && s.turn <= 24*n + 1);
       const seat = s.active;
       if (s.phase === 'reveal') {
         act(s, seat, next, rng);
@@ -298,4 +305,71 @@ test('逐张验牌与计数一致，混出时非目标普通牌为红色', () =>
     assert.equal(matchesCard((target+1)%3,target,1),false);
     assert.equal(matchesCard(4,target,1),true);
   }
+});
+
+test('裁决用出牌者的进度，命中他人后进入新周期，重转资格保持原样',()=>{
+  for(const manual of [false,true]) for (const progress of [1,5]) {
+    const s=specialGame(5,3), owner=s.players[0], target=s.players[1];
+    if(manual) {owner.resetAt=2;owner.offset=4;}
+    owner.shots=progress+(owner.resetAt??0);
+    target.shots=3;target.resetAt=1;target.offset=2;
+    const checkpoint=structuredClone(target);
+    act(s,0,play(0));act(s,1,challenge);act(s,0,choose(1));
+    if(manual)invalid(s,0,respin);
+    act(s,0,shoot,progress===5?safe:hit);
+    assert.deepEqual(target,{...checkpoint,out:true});
+    assert.equal(owner.out,false);
+    assert.equal(owner.shots,progress+1+(manual?2:0));
+    assert.equal(owner.resetAt,manual?2:null);
+    assert.equal(Midnight.rules.used(owner),0);
+    assert.equal(Midnight.rules.cursor(owner),0);
+    assert.equal(s.result.events[0].slot,((manual?4:0)+progress)%6);
+    assert.equal(s.active,2);
+    // 顺延先手，下一次普通质疑由原裁决者承担。
+    act(s,2,next,safe);
+    s.players[2].hand[0]=s.target;
+    act(s,2,play(0));act(s,0,challenge);
+    if(manual)invalid(s,0,respin);
+    act(s,0,manual?shoot:respin,safe);
+    assert.equal(s.players[0].out,false);
+    assert.equal(Midnight.rules.used(owner),1);
+    assert.equal(owner.resetAt,manual?2:owner.shots-1);
+  }
+});
+
+test('裁决空响、重转与自选，其他玩家的轮盘不会变化',()=>{
+  const s=specialGame(5,3);
+  s.players[0].shots=3;s.players[2].shots=5;
+  const other=structuredClone(s.players[2]);
+  act(s,0,play(0));act(s,1,challenge);act(s,0,choose(2));
+  act(s,0,respin,safe);
+  assert.equal(s.players[0].resetAt,3);
+  assert.equal(Midnight.rules.used(s.players[0]),1);
+  assert.deepEqual(s.players[2],other);
+  assert.equal(s.result.events[0].spared,true);
+  invalid(s,0,shoot);
+  const duel=specialGame(5,2);
+  act(duel,0,play(0));act(duel,1,challenge);act(duel,0,choose(0));act(duel,0,shoot,hit);
+  assert.equal(duel.players[0].out,true);
+  assert.equal(duel.players[0].shots,1);
+  assert.equal(view(duel,1).winner,1);
+});
+
+test('4–8 枚骰子用于本轮、下一轮、开盅和叫点上限，非法配置被拒绝',()=>{
+  for (const n of [0,1,3,4.5,9,'5',null,NaN]) assert.throws(()=>start(2,'dice',safe,n));
+  for (const size of [4,5,6,7,8]) for (const n of [2,3,4]){
+    const s=start(n,'dice',safe,size);
+    assert.equal(view(s,0).total,size*n);
+    assert.ok(s.players.every(p=>p.hand.length===size));
+    invalid(s,0,bid(size*n+1,1));
+    act(s,0,bid(size*n,6));assert.ok(view(s,1).forced);act(s,1,challenge);
+    assert.equal(s.result.matches,size*n);
+    assert.ok(s.result.shown.every(p=>p.values.length===size));
+    act(s,1,shoot,safe);act(s,1,next,safe);
+    assert.equal(view(s,1).hand.length,size);
+  }
+  let last;
+  const game=local(['A','B'],'dice',info=>last=info.view,8);
+  game.show(); assert.equal(last.table.hand.length,0);
+  game.dispatch({type:'uncover'});assert.equal(last.table.hand.length,8);
 });
