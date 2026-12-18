@@ -9,30 +9,35 @@
   const roll = (rng, range) => Math.floor(rng() * range);
   const living = s => s.players.filter(p => !p.out);
 
+  // 只有普通牌与 Joker 能一起打出。
+  const single = n => n === DEVIL || n === JUDGE;
+
   function deal(s, rng) {
     s.round++;
     s.turn = 1;
     s.phase = 'turn';
-    s.claim = s.result = null;
     s.target = null;
     const deck = [];
     if (s.mode === 'cards') {
+      // 牌种只选一次，随房主存档保留。旧存档优先沿用刚揭晓或手中已有的特殊牌。
+      s.matchSpecial ??= s.result?.special ?? s.players.flatMap(p => p.hand ?? []).find(single)
+        ?? (rng() < 0.5 ? DEVIL : JUDGE);
+      const specialCount = roll(rng, 3);
       s.target = roll(rng, 3);
       for (let i = 0; i < 18; i++) deck.push(i % 3);
-      deck.push(JOKER, JOKER, JUDGE, JUDGE);
+      deck.push(JOKER, JOKER);
       for (let i = deck.length - 1; i > 0; i--) {
         const j = roll(rng, i + 1);
         [deck[i], deck[j]] = [deck[j], deck[i]];
       }
-      // 每轮独立决定。在将要发出的普通牌里等概率选一张替换，Joker 不受影响。
-      if (rng() < 0.25) {
-        const slots = [];
-        for (let i = deck.length - living(s).length * 5; i < deck.length; i++) {
-          if (deck[i] < JOKER) slots.push(i);
-        }
-        deck[slots[roll(rng, slots.length)]] = DEVIL;
+      // 只在实际发出的牌中随机插入，人数减少也不影响 0、1、2 张的概率。
+      const dealt = living(s).length * 5;
+      deck.splice(0, deck.length - (dealt - specialCount));
+      for (let i = 0; i < specialCount; i++) {
+        deck.splice(roll(rng, deck.length + 1), 0, s.matchSpecial);
       }
     }
+    s.claim = s.result = null;
     for (const p of s.players) {
       p.hand = p.out ? [] : s.mode === 'cards' ? deck.splice(-5) :
         Array.from({ length: s.diceCount ?? 4 }, () => roll(rng, 6) + 1);
@@ -64,8 +69,6 @@
     return { forced, total };
   }
 
-  // 只有普通牌与 Joker 能一起打出。
-  const single = n => n === DEVIL || n === JUDGE;
   // cycleAt 标记自然换轮盘，resetAt 只标记整场唯一的主动重转。
   const used = p => p.shots - Math.max(p.cycleAt ?? 0, p.resetAt ?? 0);
   const cursor = p => (p.offset + used(p)) % wheelSize;

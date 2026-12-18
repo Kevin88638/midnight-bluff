@@ -94,9 +94,9 @@
       <p>金色三角指向下一格，叉号记录已走过的位置。每人整场有一次重转机会。选「重转后开枪」会立即从随机新位置重新开始，之前的叉号移到外圈。</p>`;
     const details = {
       cards: `<h3>暗牌局</h3><div class="legend">${symbols.map((n,i)=>`<span>${card(i)}${n}</span>`).join('')}</div>
-        <p>A、K、Q 各 6 张，Joker 和裁决牌各 2 张。每轮有 25% 的机会用一张恶魔牌替换一张普通牌。</p>
+        <p>基础牌有 A、K、Q 各 6 张，Joker 2 张。</p>
         <p>每人 5 张，选 1–3 张暗扣，声称都是本轮目标。Joker 万能。下家可接着出牌或质疑上家。只要翻出一张假牌就质疑成功。</p>
-        <p>以下两种牌只能单出，没人质疑就不发动。</p>
+        <p><b>裁决牌和恶魔牌不会在同一局出现。</b>开局随机选定一种，整局不变。每轮全桌共发 0、1 或 2 张，三种数量的机会相同。特殊牌只能单出，被质疑时才生效。</p>
         <p><b>恶魔牌</b>　除出牌者外，所有在场玩家从质疑者开始依次开枪，包括手牌已出完的人。</p>
         <p><b>裁决牌</b>　出牌者选一名在场玩家，也能选自己。由出牌者使用自己的轮盘并决定是否重转。若命中，只有目标出局。若出牌者仍在场，轮盘开启新周期，已用的重转机会不会恢复。</p>
         <p>手牌出完者本轮跳过出牌。只剩一人有牌时必须质疑。</p>`,
@@ -293,7 +293,7 @@
       return `<p class="hint">${t.mode==='cards'?'其他人已出完手牌':'叫点已达上限'}，只能质疑。</p>${primary('challenge','质疑上家')}`;
     }
     const cards = t.mode === 'cards';
-    const hint = cards && t.hand.some(game.rules.single) ? '恶魔、裁决只能单出，点选可看效果。' : '选 1–3 张牌，Joker 万能。';
+    const hint = cards && t.hand.some(game.rules.single) ? '特殊牌只能单出，点选可看效果。' : '选 1–3 张牌，Joker 万能。';
     return `${cards ? `<p class="hint">${hint}</p>` : bidControls(t)}
       <div class="actions">${t.claim ? action('challenge','质疑上家','challenge') : ''}
       ${primary(cards?'play':'bid', cards ? '请选择手牌' : '叫点', cards)}</div>`;

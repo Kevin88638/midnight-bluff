@@ -82,6 +82,7 @@ for (const mode of ['cards', 'dice']) for (const count of [2, 3, 4]) {
         const { table, seat } = d.info.view;
         assert.equal(seat, i);
         assert.equal(table.mode, mode);
+        assert.ok(!('matchSpecial' in table));
         if (i) assert.equal(d.record().state, undefined);
         assert.deepEqual(table.hand, g.phase === 'turn' ? g.players[i].hand : []);
         assert.equal(table.phase, g.phase);
@@ -194,14 +195,15 @@ test('恶魔牌结算中刷新，保留座位、轮到的人、重转消耗，�
   await until(() => group.every(d => d.info.view.names.length === 3));
   const rules = h.court.rules;
   const start = rules.start, act = rules.act;
-  rules.start = (...args) => {
-    const game = start(...args);
-    game.players[0].hand[0] = h.court.DEVIL;
-    return game;
+  rules.start = (n,mode) => {
+    const picks = [0, .99];
+    return start(n, mode, () => picks.shift() ?? .99);
   };
   rules.act = (state, seat, action) => act(state, seat, action, () => .75);
   await move(group, 0, { type:'start' });
-  await move(group, 0, { type:'play', indices:[0] });
+  const index = h.info.view.table.hand.indexOf(h.court.DEVIL);
+  assert.ok(index >= 0);
+  await move(group, 0, { type:'play', indices:[index] });
   await move(group, 1, { type:'challenge' });
   await move(group, 1, { type:'respin' });
   const checkpoint = h.record().state;
@@ -218,6 +220,8 @@ test('恶魔牌结算中刷新，保留座位、轮到的人、重转消耗，�
   a.client.dispatch({ type:'shoot' });
   await until(() => !a.info.busy);
   assert.deepEqual(restored.record().state, checkpoint);
+  const resumedAct = restored.court.rules.act;
+  restored.court.rules.act = (s,seat,action) => resumedAct(s, seat, action, () => .99);
   await move(group, 2, { type:'shoot' });
   for (const d of group) {
     const { table } = d.info.view;
@@ -226,6 +230,10 @@ test('恶魔牌结算中刷新，保留座位、轮到的人、重转消耗，�
     assert.deepEqual(table.players.map(p => p.shots), [0,1,1]);
     assert.equal(table.players[1].resetAt, 0);
   }
+  await move(group, 0, { type:'next' });
+  const cards = group.flatMap(d => d.info.view.table.hand);
+  assert.deepEqual(cards.filter(h.court.rules.single), [h.court.DEVIL,h.court.DEVIL]);
+  assert.ok(group.every(d => !('matchSpecial' in d.info.view.table)));
 });
 
 test('客人打裁决牌，另一人被指定。刷新后仍由裁决者操作，所有座位得到同一判定',async()=>{

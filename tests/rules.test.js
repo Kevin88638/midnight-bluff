@@ -16,13 +16,13 @@ function invalid(s, seat, action) {
   assert.deepEqual(s, before);
 }
 
-test('人数、玩法和 22 张牌与 5 张起手牌', () => {
+test('人数、玩法、基础牌数量上限与 5 张起手牌', () => {
   for (const n of [1, 2.5, 5]) assert.throws(() => start(n, 'cards'));
   assert.throws(() => start(3, 'other'));
   const s = start(4, 'cards', safe);
   const all = s.players.flatMap(p => p.hand);
   assert.equal(all.length,20);
-  // safe 固定返回 .99，洗牌顺序不变，前两张普通牌留在牌库。
+  // safe 固定返回 .99，洗牌顺序不变，前两张普通牌留在牌库，插入两张裁决。
   assert.deepEqual([0,1,2,3,4,5].map(rank => all.filter(n => n === rank).length), [5,5,6,2,0,2]);
   assert.ok(s.players.every(p => p.hand.length === 5 && p.shots === 0 && !p.out));
   assert.ok(s.target >= 0 && s.target < 3);
@@ -119,22 +119,51 @@ test('个人轮盘跨轮累积，真话由质疑者承担，最多第六次出�
   invalid(s, s.active, next);
 });
 
-test('恶魔随机替换一张已发的普通牌，不改变手牌数，也不泄露身份', () => {
-  for (const n of [2, 3, 4]) {
-    for (const r of [0, 0.249, 0.25, 0.99]) {
-      const s = start(n, 'cards', () => r);
-      const all = s.players.flatMap(p => p.hand);
-      assert.equal(all.length, 5*n);
-      assert.equal(all.filter(v => v === 4).length, Number(r < 0.25));
-      assert.ok(s.target < 3);
-      assert.deepEqual(view(s, null).hand, []);
-      assert.ok(all.filter(v => v === 3).length <= 2);
+test('2–4 人整局只发一种特殊牌，每轮全桌可发 0、1、2 张，未发时也不公开种类', () => {
+  const { DEVIL, JUDGE, rules } = Midnight;
+  for (const n of [2,3,4]) {
+    const empty = [];
+    for (const kind of [DEVIL,JUDGE]) {
+      // 两局的初始牌完全相同，只有房主保存的牌种不同。
+      const picks = [kind === DEVIL ? .49 : .5, 0];
+      let s = start(n, 'cards', () => picks.shift() ?? .99);
+      empty.push(s.players.map(p => view(s,p.id)));
+      for (const count of [0,2,1,0,2]) {
+        if (s.phase === 'reveal') {
+          s = JSON.parse(JSON.stringify(s));
+          act(s, s.active, next, () => (count + .5) / 3);
+        }
+        assert.equal(s.matchSpecial, kind);
+        const all = s.players.flatMap(p => p.hand);
+        assert.ok(s.players.every(p => p.hand.length === 5));
+        assert.deepEqual(all.filter(rules.single), Array(count).fill(kind));
+        assert.ok(all.filter(v => v === 3).length <= 2);
+        for (const seat of [null, ...s.players.map(p => p.id)]) {
+          assert.ok(!('matchSpecial' in view(s,seat)));
+        }
+        const index = s.players[s.active].hand.findIndex(v => !rules.single(v));
+        act(s, s.active, play(index));
+        act(s, s.active, challenge);
+        act(s, s.active, shoot, safe);
+      }
     }
+    assert.deepEqual(empty[0], empty[1]);
   }
 });
 
+test('玩家出局后只给在场者发牌，旧存档沿用已揭晓的恶魔牌', () => {
+  const s = specialGame(Midnight.DEVIL, 3);
+  delete s.matchSpecial;
+  act(s,0,play(0)); act(s,1,challenge);
+  act(s,1,shoot,hit); act(s,2,shoot,safe);
+  act(s,s.active,next,safe);
+  assert.deepEqual(s.players.map(p => p.hand.length),[5,0,5]);
+  assert.deepEqual(s.players.flatMap(p => p.hand).filter(Midnight.rules.single),[4,4]);
+});
+
 function specialGame(rank, n=4) {
-  const s=start(n,'cards');
+  const s=start(n,'cards',hit);
+  s.matchSpecial=rank;
   s.players[0].hand=[rank,3,2,1,0];
   s.target=2;
   return s;
